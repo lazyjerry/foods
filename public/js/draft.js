@@ -42,20 +42,27 @@ function openDb() {
   return dbPromise;
 }
 
-// 在一個交易裡跑 fn(stores)，交易完成後回傳 fn 的結果；任何錯誤回 fallback
+// 在一個交易裡跑 fn(stores)，交易完成後回傳 fn 的結果；任何錯誤回 fallback。
+// iOS Safari 切到背景後常把連線斷掉（Connection to Indexed Database server lost），之後這條連線開交易都會失敗，
+// 不重開的話儲存成功也清不掉草稿。所以失敗時丟掉快取的連線、重開一次再試；交易失敗不會寫進任何東西，重跑安全
 async function run(mode, fn, fallback = null) {
-  try {
-    const db = await openDb();
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction([DRAFTS, BLOBS], mode);
-      let out;
-      tx.oncomplete = () => resolve(out);
-      tx.onerror = tx.onabort = () => reject(tx.error);
-      out = fn({ drafts: tx.objectStore(DRAFTS), blobs: tx.objectStore(BLOBS) });
-    });
-  } catch {
-    return fallback;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const db = await openDb();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction([DRAFTS, BLOBS], mode);
+        let out;
+        tx.oncomplete = () => resolve(out);
+        tx.onerror = tx.onabort = () => reject(tx.error);
+        out = fn({ drafts: tx.objectStore(DRAFTS), blobs: tx.objectStore(BLOBS) });
+      });
+    } catch {
+      const old = dbPromise;
+      dbPromise = null;
+      old?.then((db) => db.close()).catch(() => {});
+    }
   }
+  return fallback;
 }
 
 const result = (req) => {

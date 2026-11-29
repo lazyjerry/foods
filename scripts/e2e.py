@@ -228,6 +228,30 @@ with sync_playwright() as p:
         page.click("#draft-discard-btn")
     page.wait_for_function("document.querySelector('#body').value === '第一行\\n第二行'", timeout=15000)
     ok("捨棄草稿後回到已儲存的內容", page.locator(".app-photo-tile").count() == 1 and page.is_hidden("#draft-discard-btn"))
+    # iOS Safari 切到背景後常把 IndexedDB 連線斷掉（Connection to Indexed Database server lost），
+    # 之後舊連線開交易都會丟 InvalidStateError、新開的連線照常可用；儲存成功後草稿仍要清掉
+    page.fill("#body", "連線斷掉後儲存")
+    page.wait_for_timeout(1000)
+    page.evaluate("""() => {
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (...a) {
+        const req = open.apply(this, a);
+        req.addEventListener("success", () => { req.result.fresh = true; });
+        return req;
+      };
+      const tx = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (...a) {
+        if (!this.fresh) throw new DOMException("Connection to Indexed Database server lost", "InvalidStateError");
+        return tx.apply(this, a);
+      };
+    }""")
+    page.click("#save-btn")
+    page.wait_for_function("document.querySelector('#save-status').textContent === '已儲存'", timeout=20000)
+    page.reload()
+    page.wait_for_function("document.querySelector('#body').value === '連線斷掉後儲存'", timeout=15000)
+    page.wait_for_timeout(500)
+    ok("連線斷掉後儲存仍清掉草稿", "還原" not in page.text_content("#save-status") and page.is_hidden("#draft-discard-btn"),
+       page.text_content("#save-status"))
     page.once("dialog", lambda dlg: dlg.accept())
     page.click("#delete-btn")
     page.wait_for_url(BASE + "/")
