@@ -14,3 +14,7 @@ scripts/seed-demo-photos.sh
 scripts/replace-demo-photos.sh
 scripts/seed-demo-tags.sql
 scripts/seed-demo-tags.sh
+
+# Claude Code 專案設定（plugin 安裝寫在這裡，只留本機）
+.claude/settings.json
+.claude/settings.local.json
